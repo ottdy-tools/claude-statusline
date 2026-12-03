@@ -70,11 +70,13 @@ fi
 SL_ROOT=${SL%/scripts/*}
 printf '%s\n' "$BINARY" > "$TMPROOT/cache/claude-statusline/binary-path-${SL_ROOT##*/}"
 
-# Claude Code 계정 fixture: 계정은 OTLP 수신기가 남긴 앵커(<상태>/claude-statusline/otel/sessions/<session.id>.env)
-# 에서만 읽는다. 설정 폴더의 .claude.json 을 읽지 않는 것이 계약이므로, 다른 이메일을 담은 미끼로 둔다.
-# STATE_HOME 이 STATE_NONE 이면 수신기가 한 번도 뜬 적 없는 기계(계정 칸 없음), STATE_ACCT 이면 설치된 기계다.
+# Claude Code 계정 fixture: 수신기가 설치된 기계는 OTLP 수신기가 남긴 앵커(<상태>/claude-statusline/otel/sessions/
+# <session.id>.env)에서만 계정을 읽고, 수신기가 한 번도 뜬 적 없는 기계만 설정 폴더의 .claude.json 이 로그인한 계정을 쓴다.
+# STATE_HOME 이 STATE_NONE 이면 수신기가 한 번도 뜬 적 없는 기계, STATE_ACCT 이면 설치된 기계다. .claude.json 은
+# folder_login 으로 그 시험 동안만 두고, 없으면 미설치 기계의 계정 칸은 비어 있다.
 # RFC 2606 예약 도메인으로 실재 계정과 충돌을 막는다.
-printf '{"oauthAccount":{"emailAddress":"decoy@example.com"}}' > "$TMPROOT/.claude.json"
+folder_login()    { printf '{"oauthAccount":{"emailAddress":"%s"}}' "$1" > "$TMPROOT/.claude.json"; }
+no_folder_login() { rm -f "$TMPROOT/.claude.json"; }
 STATE_NONE="$TMPROOT/state-none"
 STATE_ACCT="$TMPROOT/state-acct"
 STATE_HOME="$STATE_NONE"
@@ -321,8 +323,7 @@ assert_equals     "T46 폭 80 저장소 밖은 게이지 1행(1행 생략)" "1" 
 assert_equals     "T46 폭 80 저장소 안은 압축 2행" "2" "$(nlines "$(run "$(json_branch)" 80)")"
 # 이 fixture 는 경로 /tmp·브랜치 없음이라 이어 붙인 첫 줄이 81열(사용 폭 77칸) 안에 든다.
 assert_equals     "T46 폭 81은 전체 4행(첫 줄에 이어 붙임)" "4" "$(nlines "$OUT81")"
-assert_match      "T46 폭 81 첫 줄은 버전·시각·경로 순서로 한 칸씩(수신기 미설치라 계정 칸 없음)" '^v2\.1\.11 [0-9][0-9]:[0-9][0-9] /tmp$' "$(first_line "$OUT81")"
-assert_not_contains "T46 미설치 기계는 settings 의 .claude.json 이메일을 쓰지 않음" "decoy@example.com" "$OUT81"
+assert_match      "T46 폭 81 첫 줄은 버전·시각·경로 순서로 한 칸씩(수신기 미설치에 설정 폴더 로그인도 없어 계정 칸 없음)" '^v2\.1\.11 [0-9][0-9]:[0-9][0-9] /tmp$' "$(first_line "$OUT81")"
 assert_not_contains "T46 압축 레이아웃은 비용 없음" "cost" "$OUT80"
 assert_not_contains "T46 전체 레이아웃은 비용 없음" "cost" "$OUT81"
 
@@ -571,6 +572,7 @@ fi
 
 # --- T26: Claude Code 계정 이메일이 전체 레이아웃 첫 줄에 나온다 (수신기가 남긴 세션 앵커) ---
 #    라벨 접두 없이 이메일 그대로, coral(173) 색으로 렌더한다. cwd=/tmp 라 브랜치 없이 계정이 시각 뒤, 경로 앞에 온다.
+folder_login decoy@example.com
 seed_anchor acct-a octocat@example.com start 1700000000000
 beat
 STATE_HOME="$STATE_ACCT"
@@ -584,6 +586,7 @@ CORAL=$(printf '\033[38;5;173m')
 RAW=$(run_raw "$ACCT_A" 81)
 assert_contains "T26 계정 이메일 coral(173) 색" "${CORAL}octocat@example.com" "$RAW"
 STATE_HOME="$STATE_NONE"
+no_folder_login
 
 # --- T27: 세션 ID 는 전체 레이아웃에만 전체 값으로 나오고 압축에는 없다 ---
 #    이어 붙인 첫 줄은 한 줄에 들거나 경로 앞에서 갈라지므로(T61) 줄 위치가 아니라 마커와 ID 의 붙음을 본다.
@@ -764,8 +767,9 @@ else
   echo "warn: git 미설치 — T37/T38/T39 를 건너뜁니다" >&2
 fi
 
-# --- T35: 계정은 세션별 앵커에서만 정해지고, 설정 파일과 공용 캐시는 읽지도 쓰지도 않는다 ---
+# --- T35: 수신기가 설치된 기계의 계정은 세션별 앵커에서만 정해지고, 설정 파일과 공용 캐시는 읽지도 쓰지도 않는다 ---
 #    한 설정 폴더(CLAUDE_CONFIG_DIR=TMPROOT)를 쓰는 세션들이 서로 다른 계정이어도 각자 자기 계정을 보여 준다.
+folder_login decoy@example.com
 STATE_HOME="$STATE_ACCT"
 seed_anchor acct-a a@example.com start 1700000000000
 seed_anchor acct-b b@example.com start 1700000001000
@@ -862,6 +866,24 @@ STATE_HOME="$STATE_NONE"
 assert_equals "T35 .claude.json 은 읽기만 했더라도 바뀌지 않음" "$DECOY_SUM" "$(cksum < "$TMPROOT/.claude.json")"
 assert_equals "T35 cc-account.env 를 만들지 않음" "no" "$([ -e "$TMPROOT/cache/claude-statusline/cc-account.env" ] && echo yes || echo no)"
 assert_equals "T35 accounts/<해시> 폴더를 만들지 않음" "no" "$([ -e "$TMPROOT/cache/claude-statusline/accounts" ] && echo yes || echo no)"
+no_folder_login
+
+# --- T66: 수신기가 한 번도 뜬 적 없는 기계는 설정 폴더의 .claude.json 이 로그인한 계정을 보인다 ---
+#    계정 칸은 oauthAccount.emailAddress 를 물결표 없이 coral(173) 색으로 그리고, 파일이 바뀌면 다음 렌더가 따라간다.
+folder_login folder@example.com
+OUT=$(run "$(json_with)" 81)
+assert_match    "T66 미설치 기계는 설정 폴더의 계정을 시각 뒤, 경로 앞에" '^v2\.1\.11 [0-9][0-9]:[0-9][0-9] folder@example\.com /tmp$' "$(first_line "$OUT")"
+assert_contains "T66 설정 폴더의 계정은 coral(173) 색" "${CORAL}folder@example.com" "$(run_raw "$(json_with)" 81)"
+assert_not_contains "T66 압축 레이아웃에는 계정이 없음" "folder@example.com" "$(run "$(json_with)" 80)"
+folder_login switched@example.com
+assert_contains "T66 .claude.json 이 바뀌면 다음 렌더가 새 계정" "switched@example.com" "$(first_line "$(run "$(json_with)" 81)")"
+printf '{"numStartups":3}' > "$TMPROOT/.claude.json"
+assert_match    "T66 로그인이 없는 .claude.json 이면 계정 칸 없음" '^v2\.1\.11 [0-9][0-9]:[0-9][0-9] /tmp$' "$(first_line "$(run "$(json_with)" 81)")"
+folder_login folder@example.com
+STATE_HOME="$STATE_ACCT"; beat
+assert_match    "T66 수신기가 설치된 기계는 앵커 없는 세션이 설정 폴더의 계정이 아니라 ?" '^v2\.1\.11 [0-9][0-9]:[0-9][0-9] \? ⧉ acct-none /tmp$' "$(first_line "$(run "$(with_session acct-none "$(json_without)")" 120)")"
+STATE_HOME="$STATE_NONE"
+no_folder_login
 
 # --- T62: 한도 캐시는 세션별이라 다른 세션의 창이 섞이지 않고, 공용 rate-limits.env 는 건드리지 않는다 ---
 rm -rf "$RATE_DIR"
@@ -960,6 +982,11 @@ FS_TTY_CACHE="$TMPROOT/cache/claude-statusline/tty-path.env"
 fifo_site "T65 tty 경로 캐시 자리가 FIFO 여도" "$FS_TTY_CACHE" run_auto "$FS_PAYLOAD" ""
 assert_contains "T65 tty 경로 캐시 자리가 FIFO 여도 줄이 나옴" "v2.1.11" "$(first_line "$(fifo_out)")"
 rm -f "$FS_TTY_CACHE"
+
+# 설정 폴더의 .claude.json: 수신기가 없는 기계에서 읽는 자리라 FIFO 가 있어도 렌더가 끝나고 계정 칸만 빈다.
+fifo_site "T65 .claude.json 자리가 FIFO 여도" "$TMPROOT/.claude.json" run "$FS_PAYLOAD" 120
+assert_match "T65 .claude.json 자리가 FIFO 면 계정 칸 없이 줄이 나옴" '^v2\.1\.11 [0-9][0-9]:[0-9][0-9] /tmp$' "$(first_line "$(fifo_out)")"
+rm -f "$TMPROOT/.claude.json"
 
 # --- T42: 두 매니페스트의 버전이 같다 ---
 #    불변은 두 매니페스트의 버전 동일성이다. 리터럴 버전을 못박으면 다음 기능 변경의

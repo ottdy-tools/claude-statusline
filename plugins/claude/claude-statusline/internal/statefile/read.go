@@ -25,7 +25,20 @@ func Read(path string) ([]byte, error) { return read(path, syscall.O_NOFOLLOW) }
 // be a regular file, opened without blocking, so a link to a FIFO is ErrNotRegular too.
 func ReadFollow(path string) ([]byte, error) { return read(path, 0) }
 
+// OpenFollow opens what ReadFollow reads, for a file that runs past maxRead and is decoded as
+// a stream. The caller closes it.
+func OpenFollow(path string) (*os.File, error) { return open(path, 0) }
+
 func read(path string, flags int) ([]byte, error) {
+	f, err := open(path, flags)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxRead))
+}
+
+func open(path string, flags int) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|flags, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) { // O_NOFOLLOW's answer for a link, or a loop of links
@@ -33,13 +46,14 @@ func read(path string, flags int) ([]byte, error) {
 		}
 		return nil, err
 	}
-	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
+		f.Close()
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
+		f.Close()
 		return nil, ErrNotRegular
 	}
-	return io.ReadAll(io.LimitReader(f, maxRead))
+	return f, nil
 }
