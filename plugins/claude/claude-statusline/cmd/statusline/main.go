@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/silee-tools/claude-statusline/internal/anchor"
+	"github.com/silee-tools/claude-statusline/internal/folderlogin"
 	"github.com/silee-tools/claude-statusline/internal/gitinfo"
 	"github.com/silee-tools/claude-statusline/internal/input"
 	"github.com/silee-tools/claude-statusline/internal/ratelimit"
@@ -74,7 +75,8 @@ func main() {
 	}
 	// The path and the account are read only for the full layout.
 	view.Path = shorten.Path(status.CWD, home)
-	view.Account = accountSlot(session, status)
+	stateFile := folderlogin.StateFile(os.Getenv("CLAUDE_CONFIG_DIR"), home)
+	view.Account = accountSlot(session, status, stateFile, folderlogin.CacheFile(cacheDir, stateFile))
 	fmt.Print(render.Full(view, now.Unix()))
 }
 
@@ -117,12 +119,18 @@ func claudeStateDir(home string) string {
 // kept the same five-hour and seven-day resetsAt across 54 minutes of sampling.
 var fingerprintWindows = []ratelimit.Window{ratelimit.WindowFive, ratelimit.WindowWeek}
 
-// accountSlot is the Claude account of the first row: the session's anchor, marked as an
-// estimate unless an in-session /login named it, with a question mark when the account
-// may have changed unseen: the receiver looks stopped, the anchor is of an earlier receiver
-// generation, or a rate-limit window of the session changed before it ended.
-func accountSlot(in anchor.Input, status input.Status) string {
+// accountSlot is the Claude account of the first row. On a machine where the receiver never
+// ran it is the account the config folder's state file is logged in as. Otherwise it is the
+// session's anchor, marked as an estimate unless an in-session /login named it, with a
+// question mark when the account may have changed unseen: the receiver looks stopped, the
+// anchor is of an earlier receiver generation, or a rate-limit window of the session changed
+// before it ended.
+func accountSlot(in anchor.Input, status input.Status, stateFile, cacheFile string) string {
 	res := anchor.Resolve(in)
+	if !res.Installed {
+		email := folderlogin.Email(stateFile, cacheFile)
+		return segments.Account(email != "", email, false, false)
+	}
 	if res.Email != "" {
 		live := ratelimit.Pair{Five: sample(status.FiveHour), Week: sample(status.SevenDay)}
 		fingerprints := filepath.Join(in.StateDir, "fingerprints")

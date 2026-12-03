@@ -84,7 +84,16 @@ func loginEvent(id, email string, ts int64) anchor.Event {
 func slotText(t *testing.T, stateDir, configDir string, status input.Status, now time.Time) string {
 	t.Helper()
 	in := anchor.Input{StateDir: stateDir, ConfigDir: configDir, SessionID: status.SessionID, Now: now}
-	return ansi.ReplaceAllString(accountSlot(in, status), "")
+	stateFile := filepath.Join(configDir, ".claude.json")
+	return ansi.ReplaceAllString(accountSlot(in, status, stateFile, filepath.Join(t.TempDir(), "folder-login")), "")
+}
+
+func folderLogin(t *testing.T, configDir, email string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"numStartups":3,"oauthAccount":{"emailAddress":%q,"organizationName":"Example"}}`, email)
+	if err := os.WriteFile(filepath.Join(configDir, ".claude.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;]*m`)
@@ -112,15 +121,22 @@ func TestAccountSlotFollowsTheSessionsAnchorThroughLoginAndLogout(t *testing.T) 
 	}
 }
 
-func TestAccountSlotIsEmptyWithoutTheReceiverAndQuestionMarkWithoutAnAnchor(t *testing.T) {
+func TestAccountSlotWithoutTheReceiverIsTheFolderLoginAndWithItQuestionMarkWithoutAnAnchor(t *testing.T) {
 	now := time.Now()
 	status := input.Status{SessionID: "s1"}
-	if got := slotText(t, t.TempDir(), t.TempDir(), status, now); got != "" {
-		t.Errorf("수신기 미설치: %q", got)
+	noReceiver := t.TempDir()
+	if got := slotText(t, noReceiver, t.TempDir(), status, now); got != "" {
+		t.Errorf("수신기 미설치, 설정 폴더 로그인 없음: %q", got)
+	}
+	folder := t.TempDir()
+	folderLogin(t, folder, "folder@example.com")
+	if got := slotText(t, noReceiver, folder, status, now); got != "folder@example.com" {
+		t.Errorf("수신기 미설치는 설정 폴더의 로그인: %q", got)
 	}
 	stateDir, configDir := accountFixture(t, now)
+	folderLogin(t, configDir, "folder@example.com")
 	if got := slotText(t, stateDir, configDir, status, now); got != "?" {
-		t.Errorf("앵커 없음: %q", got)
+		t.Errorf("수신기가 설치되면 앵커 없는 세션은 설정 폴더 로그인이 아니라 ?: %q", got)
 	}
 	if got := slotText(t, stateDir, configDir, input.Status{}, now); got != "?" {
 		t.Errorf("session_id 없음: %q", got)

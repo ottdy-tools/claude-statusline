@@ -1,7 +1,7 @@
 # claude-statusline
 
 > This is a standalone edition, separate from the `podo statusline` command in Podo.
-> Version 1.0.0 is the stable release and it is feature-frozen: no new features are added.
+> Version 1.0.0 is the stable release. 1.1.0 fills the account slot from the config folder's login on a machine without the receiver; no other features are added.
 > The 0.y.z versions in the history are the development releases that led to it.
 
 This repository publishes the `claude-statusline` Claude Code plugin through the
@@ -187,7 +187,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude plugin install claude-statusline@s
 CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 ```
 
-상태줄의 계정 칸은 설정 디렉터리가 아니라 세션별로 정해집니다([Claude account indicator](#claude-account-indicator)).
+상태줄의 계정 칸은 수신기가 도는 기계에서는 세션별로, 수신기가 한 번도 뜬 적 없는 기계에서는 설정 디렉터리의 로그인으로 정해집니다([Claude account indicator](#claude-account-indicator)).
 한도 캐시도 세션별 파일이고, Git·터미널 폭 캐시와 렌더 바이너리·포인터는 공용입니다.
 다른 계정 설치와 진행 중인 빌드를 보호하기 위해 바이너리는 자동 삭제하지 않습니다.
 따라서 사용하지 않는 판본의 바이너리가 남을 수 있습니다. 0.21.0 이하의 기존 빌드
@@ -248,18 +248,15 @@ untouched.
 | `awk` | required | parsing the hook JSON |
 | `git` | required | the branch indicator |
 | `ps` | optional | automatic terminal-width detection (falls back to the full layout) |
-| a supervisor for `claude-statusline-otlp` | optional | keeping the receiver running; without it the account slot stays empty (see [Claude account indicator](#claude-account-indicator)) |
+| a supervisor for `claude-statusline-otlp` | optional | keeping the receiver running; without it the account slot shows the config folder's login (see [Claude account indicator](#claude-account-indicator)) |
 
 ## Configuration
 
 ### Claude account indicator
 
-The payload carries no account, and the account in `<config>/.claude.json` is the one
-the last session wrote, not the one each session uses: sessions of one config
-directory can run on different accounts, and a `/login` in one session changes the
-file for all of them. The slot is therefore filled from Claude Code's OpenTelemetry
-log events, kept per session by a small local receiver, `claude-statusline-otlp`.
-Neither `.claude.json` nor `oauthAccount` is read.
+The payload carries no account, and the account in `<config>/.claude.json` is the one the last session wrote, not the one each session uses: sessions of one config directory can run on different accounts, and a `/login` in one session changes the file for all of them. Where the receiver runs, the slot is therefore filled from Claude Code's OpenTelemetry log events, kept per session by a small local receiver, `claude-statusline-otlp`, and `.claude.json` is not read.
+
+On a machine where the receiver never ran (`otel/sessions` does not exist), the slot is the account the config folder is logged in as: `oauthAccount.emailAddress` of `$CLAUDE_CONFIG_DIR/.claude.json`, or of `~/.claude.json` when `CLAUDE_CONFIG_DIR` is unset. No other field of that file is read. The answer is cached in `${XDG_CACHE_HOME:-$HOME/.cache}/claude-statusline/folder-login-<hash>` against the file's modification time and size, so the file is decoded again only after Claude Code rewrites it. It shows without `~` or `?`, and every session of the folder shows the same account: a session that logged in to another account inside the session shows the folder's last login.
 
 | Slot | Meaning |
 |---|---|
@@ -267,7 +264,8 @@ Neither `.claude.json` nor `oauthAccount` is read.
 | `~a@example.com` | estimate: the account the settings file held when the session began; the file is shared by every session of the config directory and the session's credentials may belong to another account. A `/login` anchor shows as an estimate too while the running process cannot be found, because the anchor may then belong to an earlier process of the same conversation |
 | `a@example.com?`, `~a@example.com?` | may have changed unseen: no ready receiver holds the live lock (it stopped, is still starting, or the lock cannot be told), the receiver listens somewhere other than `127.0.0.1:14318` or `CLAUDE_STATUSLINE_OTLP_ADDR`, the receiver's heartbeat is older than 120 seconds (it hangs), the anchor was stored before the receiver's current generation or by another run than the one that holds the lock (it may have missed a `/login`), or a rate-limit window of the session has differed from its baseline for over a minute before the baseline window ended |
 | `?` | the receiver runs but nothing says which account this session uses |
-| *(empty)* | the receiver never ran on this machine (`otel/sessions` does not exist) |
+| `a@example.com` (no receiver) | the receiver never ran on this machine and the config folder's `.claude.json` names this login |
+| *(empty)* | the receiver never ran on this machine and the config folder names no login |
 
 The compact layout shows no account and reads none of this.
 

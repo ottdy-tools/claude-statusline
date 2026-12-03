@@ -90,7 +90,9 @@ else writes or places, such as git's `HEAD`: a link is followed).
 Both open without blocking and read only a regular file, so a FIFO cannot hold the render. Two
 places open files themselves: the receiver lock files in `internal/anchor/lock.go`, with the same
 non-blocking and regular-file checks, and `width.deviceCols`, which opens the tty device for its
-window size. A new read of a state, cache or config file uses `statefile.Read` or `ReadFollow`, and
+window size.
+`.claude.json` runs past `maxRead`, so `internal/folderlogin` opens it with `statefile.OpenFollow` and decodes it as a stream.
+A new read of a state, cache or config file uses `statefile.Read` or `ReadFollow`, and
 a new write to a path the render also reads uses `statefile.Write`, because `os.WriteFile` opens a
 FIFO in that place and waits for a reader.
 

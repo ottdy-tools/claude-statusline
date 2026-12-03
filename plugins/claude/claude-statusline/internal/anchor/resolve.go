@@ -62,8 +62,9 @@ type Input struct {
 }
 
 // Result is what the account slot shows. Installed is false when the receiver has never
-// run on this machine, which leaves the slot empty instead of a permanent "?". Email is
-// empty when the account cannot be told, and Level says how well it is established.
+// run on this machine, which leaves the slot to the config folder's login instead of a
+// permanent "?". Email is empty when the account cannot be told, and Level says how well it
+// is established.
 // Suspect says the account may have changed unseen: the receiver looks stopped, or the
 // anchor is of an earlier generation than the receiver's current one. AnchorTS identifies
 // the anchor the email came from.
